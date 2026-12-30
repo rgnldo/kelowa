@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aho-corasick = "1"
 kelowa-core.workspace = true
 kelowa-desktop.workspace = true
 anyhow.workspace = true

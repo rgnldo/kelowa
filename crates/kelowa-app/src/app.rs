@@ -1443,6 +1443,9 @@ impl KelowaApp {
                 }
             }
             AppEvent::OperationStarted { id, key, label } => {
+                if key.starts_with("convert:") {
+                    self.push_toast(ui::tr("AppImage conversion started"), true, cx);
+                }
                 self.operation_queue.retain(|operation| operation.id != id);
                 if label == "Setting up Flathub" {
                     self.interrupted_setup = None;
@@ -1506,7 +1509,11 @@ impl KelowaApp {
                         }
                         ProgressEvent::Fraction(fraction, message) => {
                             operation.fraction = Some(fraction.clamp(0.0, 1.0));
-                            operation.message = friendly_progress(&message);
+                            operation.message = if operation.key.starts_with("convert:") {
+                                ui::tr(&message)
+                            } else {
+                                friendly_progress(&message)
+                            };
                         }
                         ProgressEvent::Log(line) => {
                             if !line.trim().is_empty() {
@@ -1583,6 +1590,12 @@ impl KelowaApp {
                     self.about_update_status = Some((message, ok));
                 } else if !ok {
                     self.push_toast(message, false, cx);
+                } else if self
+                    .operation
+                    .as_ref()
+                    .is_some_and(|op| op.id == id && op.key.starts_with("convert:"))
+                {
+                    self.push_toast(format!("{}: {message}", ui::tr("AppImage saved")), true, cx);
                 }
                 if self.close_when_operation_finishes && !ok {
                     self.close_when_operation_finishes = false;
@@ -2614,7 +2627,7 @@ impl KelowaApp {
                         if convert {
                             this.ask_confirmation(
                                 ui::tr("Convert DEB/RPM to AppImage"),
-                                format!("{}\n\n{} {}", path.display(), ui::tr("Only convert trusted packages. No installation scripts will run. Homebrew libraries may be copied. The result is saved in Downloads and may not work on other systems."), ui::tr("Kelowa may download a SHA-256-verified AppImage runtime.")),
+                                format!("{}\n\n{} {}", path.display(), ui::tr("Only convert trusted packages. No installation scripts will run. Homebrew libraries may be copied. The result is saved in Downloads/Kelowa and may not work on other systems."), ui::tr("Kelowa may download a SHA-256-verified AppImage runtime.")),
                                 ui::tr("Convert"),
                                 ConfirmAction::ConvertPackage(path),
                                 cx,

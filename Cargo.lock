@@ -3496,6 +3496,7 @@ dependencies = [
 name = "kelowa-backends"
 version = "0.7.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "async-channel",
  "async-trait",
@@ -3531,6 +3532,7 @@ dependencies = [
 name = "kelowa-core"
 version = "0.7.0"
 dependencies = [
+ "dirs 6.0.0",
  "serde",
  "serde_json",
  "tempfile",

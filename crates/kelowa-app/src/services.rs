@@ -2293,10 +2293,20 @@ impl Services {
         self.start_operation_key(
             format!("convert:{}", path.display()),
             label,
-            move |cancel, _| async move {
-                let file = kelowa_backends::convert::package(&path, &dir, &cancel)
-                    .await
-                    .map_err(|error| conversion_error(error, &language))?;
+            move |cancel, progress| async move {
+                let file = kelowa_backends::convert::package_with_progress(
+                    &path,
+                    &dir,
+                    &cancel,
+                    |percent, stage| {
+                        progress.emit(ProgressEvent::Fraction(
+                            percent as f32 / 100.0,
+                            stage.into(),
+                        ));
+                    },
+                )
+                .await
+                .map_err(|error| conversion_error(error, &language))?;
                 let name = file.file_name().unwrap_or_default().to_string_lossy();
                 db.record_download(kelowa_database::DownloadRecord {
                     name: &name,

@@ -197,12 +197,16 @@ fn main() {
                 std::process::exit(2);
             };
             let dir = Paths::resolve().downloads_dir();
-            match runtime().block_on(kelowa_backends::convert::package(
+            match runtime().block_on(kelowa_backends::convert::package_with_progress(
                 Path::new(&source),
                 &dir,
                 &kelowa_backends::CancelToken::new(),
+                |percent, stage| eprintln!("{percent}% {stage}"),
             )) {
-                Ok(output) => println!("{}", output.display()),
+                Ok(output) => {
+                    eprintln!("100% AppImage");
+                    println!("{}", output.display());
+                }
                 Err(error) => {
                     eprintln!("kelowa: {}", error.user_message());
                     std::process::exit(1);

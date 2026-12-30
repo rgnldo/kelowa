@@ -134,12 +134,62 @@ fn copy_new(root: &Path, source: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn brew_dirs() -> Vec<PathBuf> {
+// Rust can concatenate string literals without NUL separators. Only look for
+// known desktop APIs; arbitrary strings must never become filesystem paths.
+const AYATANA: &str = "libayatana-appindicator3.so.1";
+const LEGACY: &str = "libappindicator3.so.1";
+const TRAY_ERROR: &str = "Failed to load ayatana-appindicator3 or appindicator3 dynamic library";
+const PROBES: &[&str] = &[
+    AYATANA,
+    LEGACY,
+    TRAY_ERROR,
+    "libnotify.so.4",
+    "libsecret-1.so.0",
+    "libcanberra.so.0",
+    "libcanberra-gtk3.so.0",
+    "libdbusmenu-gtk3.so.4",
+    "libkeybinder-3.0.so.0",
+    "libportal.so.1",
+    "libXss.so.1",
+];
+
+fn probes(reader: impl Read, cancel: &CancelToken) -> Result<BTreeSet<&'static str>> {
+    let matcher = aho_corasick::AhoCorasick::new(PROBES).expect("fixed library patterns");
+    let mut found = BTreeSet::new();
+    let mut reader = reader;
+    let mut buf = vec![0; 65536];
+    let overlap = PROBES.iter().map(|s| s.len()).max().unwrap() - 1;
+    let mut kept = 0;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let n = reader
+            .read(&mut buf[kept..])
+            .map_err(|e| Error::io("ELF", e))?;
+        if n == 0 {
+            break;
+        }
+        let end = kept + n;
+        for hit in matcher.find_iter(&buf[..end]) {
+            found.insert(PROBES[hit.pattern().as_usize()]);
+        }
+        kept = end.min(overlap);
+        buf.copy_within(end - kept..end, 0);
+    }
+    Ok(found)
+}
+
+fn library_dirs() -> Vec<PathBuf> {
     let prefix = super::brew_prefix();
     let mut dirs: Vec<_> =
         std::env::split_paths(&std::env::var_os("KELOWA_APPIMAGE_LIB_DIRS").unwrap_or_default())
             .filter(|dir| dir.is_absolute())
             .collect();
+    let local = kelowa_core::Paths::resolve().app_data_dir().join("lib");
+    if local.is_absolute() {
+        dirs.push(local);
+    }
     dirs.push(prefix.join("lib"));
     let opt_start = dirs.len();
     dirs.extend(
@@ -226,14 +276,31 @@ pub(super) async fn bundle(
         package.push(dir);
     }
     package[visible..].sort();
-    let mut brew = None;
+    let mut dirs = None;
     let compatible = |p: &Path| p.is_file() && elf(p) == Some((abi, 3)); // ET_DYN
-    'resolve: while let Some(name) = pending.pop() {
+    let mut hints = probes(File::open(&exe).map_err(|e| Error::io(&exe, e))?, cancel)?;
+    let required_tray = hints.remove(TRAY_ERROR);
+    let mut tray = false;
+    let mut hints = hints.into_iter().collect::<Vec<_>>();
+    // Try Ayatana first. Always resolve mandatory dependencies before hints.
+    hints.sort_by_key(|s| *s == AYATANA);
+    'resolve: loop {
+        let (name, optional) = if let Some(name) = pending.pop() {
+            (name, false)
+        } else if let Some(name) = hints.pop() {
+            (name.to_owned(), true)
+        } else {
+            break;
+        };
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
         if Path::new(&name).file_name() != Some(std::ffi::OsStr::new(&name)) || name.contains('/') {
             return Err(Error::UnsafePath(name));
+        }
+        let indicator = matches!(name.as_str(), AYATANA | LEGACY);
+        if indicator && tray && optional {
+            continue;
         }
         if system(&name) || !seen.insert(name.clone()) {
             continue;
@@ -257,13 +324,15 @@ pub(super) async fn bundle(
                 copy_new(&root, &real, &name)?;
                 count += 1;
             }
+            tray |= indicator;
             pending.extend(info.needed);
             continue 'resolve;
         }
         if host.iter().any(|dir| compatible(&dir.join(&name))) {
+            tray |= indicator;
             continue;
         }
-        for dir in brew.get_or_insert_with(brew_dirs).iter() {
+        for dir in dirs.get_or_insert_with(library_dirs).iter() {
             let path = dir.join(&name);
             if !compatible(&path) {
                 continue;
@@ -274,10 +343,18 @@ pub(super) async fn bundle(
             }
             copy_new(&root, &path, &name)?;
             count += 1;
+            tray |= indicator;
             pending.extend(info.needed);
             continue 'resolve;
         }
-        missing.insert(name);
+        if optional {
+            seen.remove(&name);
+        } else {
+            missing.insert(name);
+        }
+    }
+    if required_tray && !tray {
+        missing.insert(format!("{AYATANA} or {LEGACY} (KELOWA_APPIMAGE_LIB_DIRS)"));
     }
     if !missing.is_empty() {
         return Err(Error::Verification(format!(
@@ -291,6 +368,18 @@ pub(super) async fn bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_concatenated_and_split_probes() {
+        let mut bytes = vec![0; 65530];
+        bytes.extend_from_slice(
+            format!("{AYATANA}{LEGACY}{TRAY_ERROR}libnotify.so.4libunknown.so.1").as_bytes(),
+        );
+        assert_eq!(
+            probes(&bytes[..], &CancelToken::new()).unwrap(),
+            BTreeSet::from([AYATANA, LEGACY, TRAY_ERROR, "libnotify.so.4"])
+        );
+    }
 
     #[test]
     fn dynamic_tags_and_exclusions() {

@@ -63,6 +63,20 @@ fi
 cp demo-deb.deb collision.deb
 cp demo-rpm.rpm collision.rpm
 cp demo-deb.deb upper.DEB
+(
+    unset KELOWA_DATA_HOME
+    export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data"
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+    printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$XDG_CONFIG_HOME/user-dirs.dirs"
+    image=$("$kelowa" --convert-appimage "$work/demo-deb.deb" 2>progress.log) || {
+        cat progress.log >&2
+        exit 1
+    }
+    test "$(dirname "$image")" = "$HOME/Downloads/Kelowa"
+    test -x "$image"
+    grep -q '^50% ' progress.log
+    grep -q '^100% ' progress.log
+)
 for pkg in demo-deb.deb demo-rpm.rpm collision.deb collision.rpm upper.DEB; do
     image=$("$kelowa" --convert-appimage "$work/$pkg")
     ext=${pkg##*.}

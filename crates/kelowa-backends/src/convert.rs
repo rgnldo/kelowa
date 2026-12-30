@@ -205,6 +205,16 @@ fn normalize_permissions(root: &Path) -> Result<()> {
 
 /// Save beside other downloads, without replacing a previous conversion.
 pub async fn package(source: &Path, output_dir: &Path, cancel: &CancelToken) -> Result<PathBuf> {
+    package_with_progress(source, output_dir, cancel, |_, _| {}).await
+}
+
+pub async fn package_with_progress(
+    source: &Path,
+    output_dir: &Path,
+    cancel: &CancelToken,
+    progress: impl Fn(u8, &'static str),
+) -> Result<PathBuf> {
+    progress(1, "Checking package");
     if rustix::process::geteuid().is_root() {
         return Err(Error::Unsupported(
             "Run conversion as a desktop user, not root".into(),
@@ -231,6 +241,7 @@ pub async fn package(source: &Path, output_dir: &Path, cancel: &CancelToken) -> 
     tool("bsdtar", "libarchive")?;
     tool("readelf", "binutils")?;
     let squashfs = tool("mksquashfs", "squashfs")?;
+    progress(5, "Preparing AppImage runtime");
     let bytes = runtime_bytes(cancel).await?;
     fs::create_dir_all(output_dir).map_err(|e| Error::io(output_dir, e))?;
     let format = name[name.len() - 3..].to_ascii_lowercase();
@@ -249,13 +260,16 @@ pub async fn package(source: &Path, output_dir: &Path, cancel: &CancelToken) -> 
     let temp = tempfile::tempdir_in(output_dir).map_err(|e| Error::io(output_dir, e))?;
     let root = temp.path().join("AppDir");
     fs::create_dir(&root).map_err(|e| Error::io(&root, e))?;
+    progress(10, "Extracting package");
     let executable = stage::prepare(&source, &root, cancel).await?;
+    progress(30, "Collecting libraries");
     libs::bundle(&root, &executable, cancel).await?;
     launcher(&root, &executable)?;
     normalize_permissions(&root)?;
     if cancel.is_cancelled() {
         return Err(Error::Cancelled);
     }
+    progress(50, "Compressing AppImage");
     CommandSpec::new(squashfs)
         .cwd(temp.path())
         .args([
@@ -274,6 +288,7 @@ pub async fn package(source: &Path, output_dir: &Path, cancel: &CancelToken) -> 
         .stream(cancel, |_| {})
         .await?
         .require_success("mksquashfs")?;
+    progress(95, "Saving AppImage");
     let image =
         tempfile::NamedTempFile::new_in(output_dir).map_err(|e| Error::io(output_dir, e))?;
     let payload = temp.path().join("payload");

@@ -58,6 +58,13 @@ impl Paths {
     }
 
     pub fn downloads_dir(&self) -> PathBuf {
+        // Keep portable profiles and tests isolated from the user's downloads.
+        if env_dir("KELOWA_DATA_HOME").is_none()
+            && let Some(dir) =
+                dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+        {
+            return dir.join("Kelowa");
+        }
         self.app_data_dir().join("downloads")
     }
 

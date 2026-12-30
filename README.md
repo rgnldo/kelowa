@@ -1,3 +1,9 @@
+> **Unofficial community build by rgnldo — 2026-12-30.** Based on
+> [antwny/kelowa](https://github.com/antwny/kelowa). This fork changes
+> AppImage conversion, dependency detection, progress, download paths,
+> browser callbacks and localization. GPL-3.0-or-later, without warranty.
+> [Community releases and support](https://github.com/rgnldo/kelowa-appimages).
+> Links below refer to the original project.
 
 <div align="center">
 

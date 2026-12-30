@@ -12,8 +12,10 @@ kelowa --convert-appimage ./example.deb
 kelowa --convert-appimage ./example.rpm
 ```
 
-The CLI prints the result path. Files go to
-`$XDG_DATA_HOME/kelowa-store/downloads` (normally under `~/.local/share`) as
+The CLI prints stage estimates to stderr and the result path to stdout.
+Files go to `Kelowa` inside the XDG Downloads directory (normally
+`~/Downloads/Kelowa`), or `$KELOWA_DATA_HOME/kelowa-store/downloads`
+for isolated profiles. Files are named
 `name-deb-ARCH.AppImage` or `name-rpm-ARCH.AppImage`. Existing files are not
 overwritten. Only the GUI adds a download history row.
 
@@ -58,12 +60,22 @@ receives and validates the callback. Never share the login URL.
 The converter reads ELF dependency tags without launching the application.
 It uses packaged files first, then common host library directories. Missing
 SONAMEs are sought in `KELOWA_APPIMAGE_LIB_DIRS` (colon-separated absolute
-directories), then `$HOMEBREW_PREFIX/lib` and `opt/*/lib`. The default prefix
+directories), then `$XDG_DATA_HOME/kelowa-store/lib` (normally
+`~/.local/share/kelowa-store/lib`), then `$HOMEBREW_PREFIX/lib` and `opt/*/lib`. The default prefix
 is `/home/linuxbrew/.linuxbrew`. No formulas are installed automatically.
 The host still supplies glibc, graphics drivers and desktop services.
 
-For libraries loaded via `dlopen`, specify additional colon-separated
-SONAMEs. For example, on a machine with GTK 3 and WebKitGTK 4.1 but without
+Kelowa also scans the main ELF for known versioned `dlopen` names for
+AppIndicator, notifications, secrets, Canberra, DBusMenu, Keybinder, portals
+and Xss. It prefers Ayatana when both AppIndicator names occur. The fatal
+loader message used by Lumo makes one of the two providers mandatory.
+Other hints are optional; dependencies of selected libraries are required.
+Only place trusted, compatible libraries in the local directory. Kelowa does
+not download them or search other installed applications automatically.
+
+Names constructed at runtime can escape detection. To explicitly require
+additional libraries, specify colon-separated SONAMEs.
+For example, on a machine with GTK 3 and WebKitGTK 4.1 but without
 Ayatana, put trusted, compatible Ayatana and DBusMenu libraries and their
 SONAME links in one directory and run:
 

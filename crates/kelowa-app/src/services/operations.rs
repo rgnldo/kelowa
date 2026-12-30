@@ -48,13 +48,17 @@ impl Services {
         let cancel = CancelToken::new();
         let tx = self.tx.clone();
         let progress_tx = tx.clone();
+        let conversion = key.starts_with("convert:");
         let db = self.db.clone();
         let last_progress = Arc::new(Mutex::new(
             std::time::Instant::now() - Duration::from_secs(1),
         ));
         let progress = Progress::new(move |event| {
             let frequent = matches!(&event, ProgressEvent::Fraction(..) | ProgressEvent::Log(..));
-            if frequent && let Ok(mut last) = last_progress.lock() {
+            if frequent
+                && !conversion
+                && let Ok(mut last) = last_progress.lock()
+            {
                 if last.elapsed() < Duration::from_millis(100) {
                     return;
                 }
